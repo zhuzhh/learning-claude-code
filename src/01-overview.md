@@ -97,9 +97,30 @@ flowchart TD
 
 **Claude Code 把“Agent 的复杂度”分摊到了多个层次，每层都只负责一类问题。**
 
-这里的 `AppState` 也可以先记一下，它不是“某个组件的局部状态”，而是 UI、任务、权限、MCP、插件等共享的一整份运行时状态树。
+这里的 `AppState` 也可以先记一下，它不是“某个组件的局部状态”，而是 UI、任务、权限、MCP、插件等共享的一整份运行时状态树。你也可以先把它理解成“终端前台看到的那份总状态”：里面会挂着当前会话消息、工具权限相关上下文、MCP 连接状态、插件/扩展加载信息等。
 
 这和常见的“一个大循环里全做完”非常不一样。
+
+图里的 `transcript` 和 `compact` 也值得先顺手解释一下。`transcript` 可以先把它理解成“这段会话的持久化记录与恢复载体”；`compact` 则是“当上下文太长时，把旧消息压缩成更短但仍可继续执行的表示”，它不是单纯删消息，而是为长任务继续跑腾出空间。
+
+如果上面那张图回答的是“它有哪些层”，下面这张图回答的就是“它实际怎么跑”：
+
+```mermaid
+flowchart LR
+    A[用户输入] --> B[QueryEngine.submitMessage()<br/>进入会话层]
+    B --> C[queryLoop()<br/>进入轮次状态机]
+    C --> D[模型流式响应]
+    D --> E{是否产生 tool_use}
+    E -- 否 --> F[整理回复 / 更新状态]
+    E -- 是 --> G[工具运行时执行]
+    G --> H[写回 tool_result / 更新状态]
+    H --> C
+    F --> I[返回 UI / 返回用户]
+```
+
+你可以先把它理解成一条最小主路径：
+
+`用户输入 → 会话层接住 → 轮次层推进 → 模型可能调工具 → 工具结果再写回状态 → 继续循环或返回用户`
 
 ---
 
@@ -234,21 +255,108 @@ Claude Code 的核心对象，是一段会持续变化、持续治理、持续�
 
 这解决的是：长会话如何持续存在，而单轮执行如何独立演进。
 
+如果不拆，代码很容易长成这样：
+
+```ts
+async function runAgent(userInput, history) {
+  const messages = [...history, { role: 'user', content: userInput }]
+
+  while (true) {
+    const result = await callModel(messages)
+    messages.push(result)
+
+    if (result.toolUse) {
+      const toolResult = await runTool(result.toolUse)
+      messages.push(toolResult)
+      continue
+    }
+
+    return messages
+  }
+}
+```
+
+这个版本做 Demo 没问题，但一到 `/resume` 就会露馅。因为你能恢复的通常只有 `messages`，却不知道：
+
+- 哪些工具已经执行过
+- 哪些权限已经批准过
+- 当前中断在“整段会话”的哪里，还是只是在“这一轮工具循环”的中间
+
+结果就是恢复时只能把历史消息重新塞给模型，希望它“自己想起来”执行到了哪。看上去像恢复了，实际上语义并没有恢复。
+
+Claude Code 的拆法本质上是：
+
+```ts
+class QueryEngine {
+  conversationState // 跨轮持久化：messages、usage、permissionDenials...
+
+  async *submitMessage(input) {
+    yield* queryLoop({
+      conversationState: this.conversationState,
+      turnInput: input,
+    })
+  }
+}
+```
+
+也就是说，会话层负责“这段会话是谁、已经积累了什么状态”，轮次层负责“这一轮怎么推理、怎么调工具、怎么继续下一步”。这样 `/resume` 恢复的就不只是聊天记录，而是恢复到“哪段会话里的哪一轮执行”。
+
 ### 6.2 把“工具能力”和“权限能力”绑在一起
 
 这解决的是：模型能调用工具，不等于工具可以直接执行。
+
+如果不分层，工具通常会把“能做什么”和“这次准不准做”写在一起：
+
+```ts
+async function bashTool(command) {
+  if (command.includes('rm -rf')) {
+    throw new Error('forbidden')
+  }
+  return execa(command)
+}
+```
+
+这种写法一开始很省事，但很快就会遇到问题：
+
+- 安全策略散落在每个工具里，无法统一治理
+- 权限模式一变化，所有工具都得跟着改
+- 工具作者既要负责能力实现，又要负责审批、审计、沙箱，边界很快变糊
+
+Claude Code 更像是这样拆：
+
+```ts
+const tool = buildTool({
+  name: 'Bash',
+  run: executeBash, // 只描述能力
+})
+
+if (canUseTool(tool, context)) {
+  const approved = await requestPermissionIfNeeded(tool, input, context)
+  if (approved) {
+    return runInSandboxIfNeeded(tool, input, context)
+  }
+}
+```
+
+这样工具本身只回答“我能做什么”，权限层回答“这次允不允许做”，沙箱层回答“允许做时要在哪个边界里做”。这就是为什么 Claude Code 的工具系统看上去更重，但长期更稳。
 
 ### 6.3 把“UI 状态”和“执行状态”桥接，而不是混写
 
 这解决的是：终端里既要流式展示，又不能让界面逻辑反向污染核心执行循环。
 
+如果 UI 直接侵入执行循环，审批弹窗、流式输出、取消操作很快就会把核心逻辑缠死；如果 UI 完全不感知执行状态，用户又看不到进度、也无法在关键节点介入。Claude Code 用 `AppState` 做桥接，本质上是在保证：界面能观察和驱动运行时，但不直接改写运行时语义。
+
 ### 6.4 把“消息历史”和“可恢复状态”区分开
 
 这解决的是：resume 不是把聊天记录打印回来，而是恢复可继续运行的语义状态。
 
+这也是为什么 transcript、compact、resume 要一起设计。这里的 `transcript` 不只是聊天记录导出，而是恢复时要读取的那份会话轨迹；`compact` 也不只是摘要，而是把旧上下文压缩成更短、但仍然保留后续执行语义的中间表示。消息历史只负责“我们聊过什么”，而可恢复状态负责“系统现在还能从哪里继续”。这两者混在一起时，压缩和恢复几乎一定会互相打架。
+
 ### 6.5 把“扩展能力”做成受控入口
 
 这解决的是：系统能扩展，但核心运行时不被扩展点拖垮。
+
+Hooks、Plugins、Skills、MCP 如果都直接插进主循环，短期会显得很灵活，长期则会让执行链路越来越不可预测。Claude Code 把它们做成不同层次的入口，本质上是在说：扩展可以进来，但要按协议、按时机、按边界进来。
 
 这些都是 Agent 产品到了真实工程阶段才会遇到的问题。
 
