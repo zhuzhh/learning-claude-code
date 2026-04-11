@@ -12,7 +12,7 @@ Claude Code 在工具系统上最有参考价值的地方，不是工具数量�
 - 工具如何被统一描述
 - 工具如何按模式和场景暴露给模型
 - 工具调用如何经过校验、审批、沙箱与分类器
-- 工具结果如何不把上下文和 prompt cache 一起打爆
+- 工具结果如何不把上下文和 prompt cache（API 侧对相同前缀做缓存、借此降低 token 成本的机制）一起打爆
 
 所以这篇文章想拆开的核心，其实是：**能力协议 + 运行时治理**。
 
@@ -34,21 +34,13 @@ Agent 领域有一个很常见的误判：
 4. 工具池一变，prompt cache 就跟着失效
 5. 并发、副作用、中断、审批等问题没有统一处理点
 
-而且这里还隐含着另一个现实问题：
+还有一个现实问题常被忽略：
 
 **不同模型 / 不同厂商的工具调用协议根本不统一。**
 
-如果用常见 API 形态做一个粗略对比，差异大致在这些地方：
+有的把工具声明做成 JSON Schema，有的包在 `tools.function` 里；有的返回 `tool_use`，有的返回 `tool_calls`，结果回填方式和流式粒度也都不一样。所以“模型会调工具”只是入口，运行时还得先把这些协议差异收敛掉。
 
-| 维度 | 常见差异 |
-| --- | --- |
-| 工具声明格式 | 有的直接给 JSON Schema；有的包在 `tools.function`；有的更像 OpenAPI 风格 |
-| 模型返回格式 | 有的返回 `tool_use` content block；有的返回 `tool_calls`；有的返回 `functionCall` |
-| 结果回填方式 | 有的要求 `tool_result`；有的要求独立 `tool` 角色消息；有的要求 `functionResponse` |
-| 多工具并发 | 有的天然支持一轮多个调用；有的更偏单函数执行；有的需要应用层自己编排 |
-| 流式粒度 | 有的是整块返回；有的会把工具参数按 delta 一点点吐出来 |
-
-所以“模型会调工具”只是入口。真正成熟的工具系统，至少要做三层收敛：
+真正成熟的工具系统，至少要做三层收敛：
 
 1. 把不同供应商的工具声明格式，统一成运行时内部协议
 2. 把不同返回形态，统一映射成内部的“工具调用事件”
@@ -66,30 +58,47 @@ Claude Code 当前明显以 Anthropic 的 `tool_use` / `tool_result` 语义为�
 
 但它在这里做的，并不只是类型约束，而是把 Tool 定义成一个统一协议对象。一个 Tool 不是“被调用的函数”，而是一个完整的能力描述对象。
 
-里面除了最直观的 `call()` 之外，还有很多特别关键的约束：
+如果按职责归类去看，Tool 上这些字段会清楚很多。
 
-- `description()`：告诉模型“这个工具是干什么的”
-- `prompt()`：给模型补更细的使用说明
-- `inputSchema`：定义这个工具允许接收什么参数
-- `validateInput()`：schema 通过后，再做一层更贴近语义的校验
-- `checkPermissions()`：判断这次调用在当前权限模式下能不能执行
-- `isConcurrencySafe()`：声明这个工具能不能和别的工具并发跑
-- `isReadOnly()`：声明这次调用是不是只读
-- `isDestructive()`：声明这次调用是不是破坏性动作
-- `backfillObservableInput()`：给 transcript、hook、权限提示等观察者补一份更适合展示的输入
-- `maxResultSizeChars`：限制结果最多保留多少字符
-- `shouldDefer` / `alwaysLoad`：声明这个工具是否适合延后暴露
+先是能力描述：
+
+- `description()`
+- `prompt()`
+- `inputSchema`
+
+这组字段回答的是：模型到底把这个工具理解成什么，它应该怎么调用。
+
+再是校验与权限：
+
+- `validateInput()`
+- `checkPermissions()`
+
+这里最关键的是 `checkPermissions()`。Schema 只能回答“参数像不像”，它回答不了“这次调用在当前 mode、当前目录、当前规则下能不能做”。
+
+然后是安全属性：
+
+- `isConcurrencySafe()`
+- `isReadOnly()`
+- `isDestructive()`
+- `maxResultSizeChars`
+
+这些字段回答的是：这个工具的副作用等级有多高，以及运行时在调度和结果治理时该怎么对待它。
+
+最后是可观测性：
+
+- `backfillObservableInput()`
+
+它不改变真正发给工具的输入，而是给 transcript、hook、权限提示这些观察者补一份更适合展示的输入。
 
 如果用最小心智模型理解，可以把它想成：
 
 - `call()` 管“怎么执行”
-- `description()` / `prompt()` 管“怎么把能力讲给模型听”
-- `inputSchema` / `validateInput()` 管“参数是不是对的”
-- `checkPermissions()` 管“现在让不让执行”
-- `isConcurrencySafe()` / `isReadOnly()` / `isDestructive()` 管“这个工具的副作用等级”
-- `maxResultSizeChars` / `backfillObservableInput()` 管“结果和观测信息怎么安全回流到系统里”
+- 能力描述字段管“怎么把能力讲给模型听”
+- 校验与权限字段管“参数对不对、这次让不让做”
+- 安全属性字段管“副作用等级和结果边界”
+- 可观测性字段管“系统里其他观察者看到什么”
 
-也就是说，一个 Tool 至少要同时回答四件事：
+换成工程语言，一个 Tool 至少要同时回答四件事：
 
 1. 我是什么能力
 2. 我怎么被模型理解
@@ -152,6 +161,8 @@ Claude Code 里几乎所有工具都会经过 `buildTool()`。
 
 它大致要经过下面这条链：
 
+**图 1：工具调用执行链**
+
 ```mermaid
 flowchart TD
     A[Tool 定义] --> B[buildTool 填充统一默认行为]
@@ -170,7 +181,7 @@ flowchart TD
 
 **Claude Code 把工具调用拆成了“暴露、校验、审批、执行、回流”几段。**
 
-这里有一个特别重要的设计点，是 `validateInput()` 和 `checkPermissions()` 的分离：
+这里有一个特别重要的设计点，是 `validateInput()` 和 `checkPermissions()` 的分离。`tool_result` 这里也顺手解释一下：它不是普通返回值，而是运行时回填给模型的一种正式结果块，用来把工具执行结果接回下一轮消息流。
 
 - `validateInput()` 回答“这个输入是否合法”
 - `checkPermissions()` 回答“这个合法输入当前是否允许执行”
@@ -189,7 +200,7 @@ flowchart TD
 - hook
 - 权限提示
 
-也就是说，Claude Code 连“谁看到什么输入形态”都做了显式设计。这已经不是普通函数调用的抽象层级了。
+Claude Code 连“谁看到什么输入形态”都做了显式设计。这已经不是普通函数调用的抽象层级了。
 
 ---
 
@@ -252,13 +263,17 @@ Claude Code 很明确地把 trust 当成**执行前提**，而不是一个纯交
 
 ---
 
-## 7. BashTool 是最典型的样本：它展示了多层安全检查如何叠加
+## 7. BashTool：把权限链摊开以后，边界为什么不会乱
 
 Claude Code 的安全设计，最典型的样本就是 BashTool。
 
 因为 Bash 是最强、也最危险的本地能力之一。从 `bashPermissions.ts`、`readOnlyValidation.ts`、`pathValidation.ts` 一起看，它不是“要么允许、要么弹窗”这么简单，而是一整条安全流水线。
 
-可以把这条链压缩成下面这张图：
+### 7.1 Bash 安全流水线
+
+先看最外层的执行链：
+
+**图 2：Bash 安全流水线**
 
 ```mermaid
 flowchart TD
@@ -303,11 +318,11 @@ git -C /workspace/project status
 
 这就是成熟权限系统和“写几个正则拦命令名”的区别。
 
----
+### 7.2 权限决策链
 
-### 7.1 把权限决策链展开，你会更容易看懂它为什么不乱
+如果把第 4 节的“暴露、校验、审批、执行、回流”再摊开一层，Claude Code 的权限判断更像下面这条链：
 
-如果把第 4 节的“暴露、校验、审批、执行、回流”再摊开一层，Claude Code 的权限判断其实更像下面这条链：
+**图 3：权限决策链**
 
 ```mermaid
 flowchart TD
@@ -342,7 +357,7 @@ flowchart TD
 
 **Claude Code 会明确区分“参数错了”“规则禁止”“模式不允许”“需要进一步判断”这几类完全不同的拒绝原因。**
 
-### 7.2 不同 permission mode，到底会把同一个工具变成什么行为
+### 7.3 不同 permission mode 的行为差异
 
 permission mode 在这里不是皮肤切换，而是运行时策略切换。
 
@@ -355,13 +370,33 @@ permission mode 在这里不是皮肤切换，而是运行时策略切换。
 | `plan` | 可读、可查 | 明确不允许实现性修改 | 只读查询更容易放行 | 高副作用动作直接拦住 |
 | `auto` | 优先走 fast-path / classifier | 能被 `acceptEdits` 安全放行的会跳过 classifier | 安全动作可自动通过 | 危险动作交给 classifier 或拒绝 |
 | `bypassPermissions` | 几乎全放行 | 几乎全放行 | 几乎全放行 | 仍可能被 bypass-immune 安全检查拦住 |
+| `dontAsk` | 不再弹确认，`ask` 直接转 `deny` | 一般直接拒绝 | 一般直接拒绝 | 一般直接拒绝 |
 
-这里尤其值得注意的是 `plan` 和 `auto`：
+#### 7.3.1 这些 mode 本质上各自代表什么
 
-- `plan` 不是“少弹窗”，而是**明确把系统限制在规划态**，让模型先探索、先设计、先给方案。
-- `auto` 也不是“彻底 YOLO”，而是把一部分人工审批改成 classifier 决策，同时把危险 allow 规则先剥掉。
+mode 真正表达的不是“交互样式”，而是**这段会话愿意接受多大自动化**。
 
-### 7.3 为什么 auto mode 一上来就要剥离危险规则
+- `default`：不确定就确认
+- `acceptEdits`：常规编辑自动化，但高风险动作不顺带放开
+- `plan`：强制停留在分析和规划态
+- `auto`：让 classifier 接管一部分审批，但先剥掉危险 allow 规则
+- `bypassPermissions`：尽量跳过权限链，但仍不是绝对无边界
+- `dontAsk`：适合非交互环境，凡是需要确认的动作直接拒绝
+
+#### 7.3.2 mode 是怎么切换的，为什么切换本身也是运行时事件
+
+Claude Code 里切 mode 不是“改个枚举值”，而是一次运行时重配置。入口可以来自启动参数、REPL 快捷键、`/plan` 这类命令，或 SDK 的 `set_permission_mode`，但最终都会收敛到 `transitionPermissionMode()`。
+
+也正因为如此，切 mode 往往会顺手触发一串伴随动作：
+
+- 进入 `auto` 时剥离危险规则
+- 退出 `auto` 时恢复这些规则
+- 进入 / 退出 `plan` 时同步 plan-mode 相关状态
+- 必要时保留 `prePlanMode`，方便离开 plan 后恢复
+
+所以更准确的理解是：**mode 切换就是运行时边界的重新配置。**
+
+### 7.4 为什么 auto mode 一上来就要剥离危险规则
 
 这是很多系统最容易漏掉的一层。
 
@@ -374,18 +409,13 @@ permission mode 在这里不是皮肤切换，而是运行时策略切换。
 
 那一进入 `auto`，这些规则其实会绕过 classifier，使“自动模式”变成“隐式 bypass”。
 
-所以 `permissionSetup.ts` 里专门有一层 `stripDangerousPermissionsForAutoMode()`，它会：
-
-1. 扫描当前 allow 规则里哪些会让 classifier 失效
-2. 把这些规则从当前上下文里暂时移除
-3. 记录到 `strippedDangerousRules`
-4. 退出 auto mode 时，再通过 `restoreDangerousPermissions()` 恢复
+所以 `permissionSetup.ts` 里专门有一层 `stripDangerousPermissionsForAutoMode()`：进入 `auto` 时先把这类规则暂时移走，记到 `strippedDangerousRules`，退出时再通过 `restoreDangerousPermissions()` 恢复。
 
 这一步很关键，因为它表达的是一个很明确的判断：
 
 **auto mode 不是把原有权限体系整个跳过，而是先清掉会让自动决策失真的捷径。**
 
-### 7.4 工具链安全：真正危险的常常不是单个工具，而是工具组合
+### 7.5 工具链组合风险
 
 单看一个工具，可能都“有理由存在”：
 
@@ -518,32 +548,38 @@ yielded
 
 ---
 
-## 9. 为什么 sandbox 很重要，但它永远不是全部答案
+## 9. sandbox 很重要，但它解决的是另一类问题
 
-很多人看到 Claude Code 的 sandbox 支持，容易自然得出一个结论：
+如果把 permission 看成“是否批准执行”，那 sandbox 解决的是另一个问题：
 
-“有 sandbox 就够了。”
+**一旦真的执行了，能不能把它关进一个更小、更受限的环境里。**
 
-但源码恰恰在反复说明，sandbox 只是其中一层。
+sandbox 可以先把它理解成一种**受限执行环境**。它做的不是判断意图，而是限制进程真正能碰到什么：目录、网络、子进程能力、宿主环境视图，都会被缩小。Claude Code 里更值得关心的不是底层隔离机制细节，而是：它什么时候启用 sandbox、什么时候不启用、sandbox 启用以后和权限链是什么关系。
 
-因为这两件事根本不是同一个问题：
+### 9.1 为什么它不能替代 permission
 
-- permission 回答“这个动作现在该不该放行”
-- sandbox 回答“即使执行了，伤害能不能被限制”
+这也是 sandbox 最容易被误解的地方。
 
-两者不是替代关系，而是分层关系。
+sandbox 能回答的是：
 
-这也是为什么 Claude Code 即便在 sandbox 下，也还会继续看：
+- 这个进程最多能碰到什么
+- 越界时能不能被拦住
 
-- explicit deny / ask 规则
-- path constraints
-- read-only 判定
-- mode-specific 处理
-- classifier / dialog
+但它回答不了：
 
-换句话说：
+- 这条命令现在是否符合用户意图
+- 当前模式下应不应该允许写入
+- 这个动作语义上是不是高风险
+- 结果回到模型后会不会污染上下文
 
-**sandbox 约束的是执行环境，不等于解决了“该不该执行”这个问题。**
+所以在 Claude Code 里，sandbox 适合被理解成**安全边界的最后一层物理约束**，而不是权限系统本身。前面还需要 trust、mode、规则匹配、classifier、审批这些治理层，去回答“该不该做”；sandbox 则负责回答“如果做了，最多能造成多大影响”。
+
+如果用一句类比来记：
+
+- permission 像门禁审批
+- sandbox 像进入后活动范围被围栏限制住
+
+这里先停在这一层就够了。本文要讲的是“Claude Code 怎样使用 sandbox 参与决策链”，不是把底层隔离技术本身展开成一篇操作系统文章。
 
 ---
 
@@ -555,7 +591,7 @@ yielded
 
 在 `Tool.ts` 里，有个很关键的字段：`maxResultSizeChars`。
 
-这说明工具结果在 Claude Code 里不是普通返回值，而是会进入二次治理：
+这意味着工具结果在 Claude Code 里不是普通返回值，而是会进入二次治理：
 
 - 是否落盘
 - 是否只保留 preview
@@ -653,11 +689,22 @@ Bash(npm test) -> 180KB 输出
 
 从这个角度看，结果预算治理其实也是安全边界的一部分。它防的不是越权执行，而是“执行结果把运行时自己拖死”。
 
+把这一节压成一条设计原则，会更容易迁移：
+
+**工具结果治理追求的不是“尽量保留原文”，而是“在保证模型理解的前提下，尽量减少上下文污染和 token 成本，同时保证同一结果在会话中的一致性”。**
+
+所以它最后会落成四件事：
+
+- 单工具阈值
+- 消息级总预算
+- 冻结决策
+- 优先替换最大的 fresh result
+
 ---
 
-## 11. 所以工具系统设计的本质到底是什么
+## 11. 工具系统设计的本质到底是什么
 
-如果把整篇文章压成一句话，可以概括成：
+把整篇文章压成一句话：
 
 **Claude Code 的工具系统，本质上不是函数注册系统，而是一套能力暴露协议 + 运行时治理边界。**
 
@@ -688,35 +735,27 @@ Claude Code 的工具系统强，不在于“有很多工具”，而在于“�
 
 ## 12. 对我们做自家 Agent，最值得抄什么
 
-如果只挑最有迁移价值的点，我会选这 7 条。
+如果只挑最有迁移价值的点，我会压成 5 条。
 
 ### 12.1 Tool 要是协议对象，不要只是 handler
 
-至少把描述、输入 schema、校验、权限、并发属性、结果边界统一起来。
+至少把描述、schema、校验、权限、副作用声明、结果边界统一进同一个对象里。
 
-### 12.2 能力存在，不等于能力可见
+### 12.2 能力暴露前先裁剪，不要先全量暴露再拒绝
 
-工具池要先裁剪，再暴露给模型。不要把禁用工具也发给模型，然后再在调用时拒绝。
+工具池应该先按 mode、deny 规则、场景约束过滤，再决定暴露给模型什么。
 
-### 12.3 输入校验和权限判断必须分开
+### 12.3 权限判断要分层，而且顺序要固定
 
-不然参数错误和边界错误会越写越混。
+`deny -> ask -> tool.checkPermissions -> mode -> allow -> classifier/approval` 这种顺序一旦稳定下来，错误原因和边界语义才不会乱。
 
-### 12.4 安全边界要分层，不要押宝单一机制
+### 12.4 并发调度要按副作用设计
 
-trust、mode、tool 语义、path/shell、approval、sandbox 各有各的作用，谁也替代不了谁。
+只读和低副作用工具更适合并发；写入、执行、外部副作用工具尽量独占，不要只按“能不能提速”来排队。
 
-### 12.5 并发调度要按副作用设计，不要按“能不能提速”设计
+### 12.5 工具结果要做预算治理，而且决策要冻结
 
-安全工具可以并发，副作用工具尽量独占。
-
-### 12.6 工具结果要有专门的预算治理
-
-没有这层，长会话一定会被工具输出拖垮。
-
-### 12.7 默认保守，把高风险能力单独开门
-
-这会比“默认开放、出事再补规则”稳得多。
+没有这层，长会话一定会被工具输出拖垮；没有冻结决策，同一个 `tool_use_id` 在不同轮次里还会把前缀稳定性和模型理解一起打乱。
 
 ---
 
@@ -730,34 +769,45 @@ trust、mode、tool 语义、path/shell、approval、sandbox 各有各的作用�
 - Bash 安全规则很多
 - tool result 还有二次治理
 
-但这些复杂度本来就在那里。
-
-但它处理这些复杂度的方式很清楚：拆成两套机制，各自负责不同的问题：
+这些复杂度并不是 Claude Code 额外制造出来的，而是工具系统一旦进入产品化，迟早都要补上的账。它比较可取的地方，是把这笔账拆成了两套彼此咬合的机制：
 
 - 一套负责把能力暴露给模型
 - 一套负责把副作用关进边界里
 
-最后可以把结论收成一句话：
+所以这篇文章最后还是落回同一个判断：
 
-**工具系统设计的本质，从来不是“模型如何调用函数”，而是“能力如何被暴露，以及暴露之后如何被治理”。**
+**工具系统设计的本质，不是“模型如何调用函数”，而是“能力如何被暴露，以及暴露之后如何被治理”。**
 
 下一篇我们继续往下拆长任务最难的一条主线：
 
 **上下文与恢复。**
 
+这也正好回到开篇的判断：Agent 不是一个会调模型的 CLI，而是一套有边界的运行时。工具系统只是这套运行时里最容易暴露风险、也最需要把边界做实的一层。
+
 ---
 
 ## 源码锚点
 
+核心协议：
+
 - [`Tool.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/Tool.ts)
 - [`tools.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/tools.ts)
 - [`tools/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/tools)
+
+权限与安全：
+
 - [`tools/BashTool/bashPermissions.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/tools/BashTool/bashPermissions.ts)
 - [`tools/BashTool/readOnlyValidation.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/tools/BashTool/readOnlyValidation.ts)
 - [`tools/BashTool/pathValidation.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/tools/BashTool/pathValidation.ts)
-- [`services/tools/StreamingToolExecutor.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/services/tools/StreamingToolExecutor.ts)
-- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/query.ts)
-- [`utils/toolResultStorage.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/toolResultStorage.ts)
 - [`utils/permissions/permissionSetup.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/permissions/permissionSetup.ts)
 - [`utils/permissions/permissions.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/permissions/permissions.ts)
 - [`utils/sandbox/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/sandbox)
+
+执行与调度：
+
+- [`services/tools/StreamingToolExecutor.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/services/tools/StreamingToolExecutor.ts)
+- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/query.ts)
+
+结果治理：
+
+- [`utils/toolResultStorage.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/toolResultStorage.ts)
