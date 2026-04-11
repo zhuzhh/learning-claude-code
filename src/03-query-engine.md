@@ -87,11 +87,13 @@ Claude Code 的拆法，本质上是在解决这个问题。
 | `permissionDenials` | `QueryEngine.permissionDenials` | 会话级 | 跨轮持久化 | 被拒绝过什么动作，会影响后续轮次判断 |
 | `discoveredSkillNames` | `QueryEngine.discoveredSkillNames` | 会话级 | 跨轮持久化 | 已发现过的能力不该每轮从零开始 |
 | `loadedNestedMemoryPaths` | `QueryEngine.loadedNestedMemoryPaths` | 会话级 | 跨轮持久化 | 已加载过哪些 memory 路径属于会话资产 |
-| `toolUseContext` | `State.toolUseContext` | 轮次级 | 当前 query loop 内传递 | 它描述的是“本轮工具运行环境”，不是整段会话的永久资产 |
-| `turnCount` | `State.turnCount` | 轮次级 | 当前 query loop 内演进 | 它只回答“这一轮已经转了几次” |
-| `transition` | `State.transition` | 轮次级 | 当前轮次结束即失效 | 它描述“为什么继续下一轮” |
-| `stopHookActive` | `State.stopHookActive` | 轮次级 | 当前轮次结束即失效 | 它只和本轮收束判定有关 |
-| `pendingToolUseSummary` | `State.pendingToolUseSummary` | 轮次级 | 当前轮次结束即失效 | 它服务于本轮工具阶段的后续收尾 |
+| `toolUseContext` | `query.ts` 的 `State.toolUseContext` | 轮次级 | 当前 query loop 内传递 | 它描述的是“本轮工具运行环境”，不是整段会话的永久资产 |
+| `turnCount` | `query.ts` 的 `State.turnCount` | 轮次级 | 当前 query loop 内演进 | 它只回答“这一轮已经转了几次” |
+| `transition` | `query.ts` 的 `State.transition` | 轮次级 | 当前轮次结束即失效 | 它描述“为什么继续下一轮” |
+| `stopHookActive` | `query.ts` 的 `State.stopHookActive` | 轮次级 | 当前轮次结束即失效 | 它只和本轮收束判定有关 |
+| `pendingToolUseSummary` | `query.ts` 的 `State.pendingToolUseSummary` | 轮次级 | 当前轮次结束即失效 | 它服务于本轮工具阶段的后续收尾 |
+
+注：这里的 `State` 指的是 `query.ts` 中 `queryLoop()` 维护的局部循环状态，不是一个全局类实例。读的时候也可以直接把它理解成“queryLoop 内部状态”。
 
 把这张表看清之后，`QueryEngine` 和 `query.ts` 的边界就会非常清楚：前者保存“这段会话已经积累了什么”，后者决定“这一轮接下来怎么继续”。
 
@@ -206,6 +208,8 @@ const {
 - 顺手带回本轮后续还要用的附件触发器 / 动态能力发现信息
 - 某些情况下直接告诉外层“这次不用继续进模型了”
 
+这里的 `shouldBypassModel` 值得专门点一下：如果它是 `true`，`QueryEngine` 可能会跳过后续 `query()` 调用，直接返回本地处理后的消息流。最典型的场景就是某些 slash command 只需要本地执行，不需要再进模型。
+
 也就是说，`processUserInput()` 不是直接去改 `queryLoop()` 里的状态对象，而是先把输入收敛成一份会话层可消费的标准结果，再由 `submitMessage()` 决定后续要不要写 transcript、要不要进入 `query()`
 
 这里两个概念很值得顺手说明一下：
@@ -302,7 +306,7 @@ let state: State = {
 
 ```text
 进入一轮
-  -> yield stream_request_start
+  -> yield stream_request_start（由 query.ts 内部产出，外层可直接消费）
   -> 整理本轮消息视图（budget / compact / prefetch）
   -> 请求模型并流式消费
   -> 如果出现 tool_use：执行工具 -> 回填 tool_result -> 进入下一轮
@@ -438,18 +442,21 @@ Claude Code 拆成两层之后，`query.ts` 可以专心迭代轮次状态机，
 // 会话层稳定不动
 class QueryEngine {
   async submitMessage(input) {
-    const stream = query({ strategy: currentTurnStrategy, ... })
+    const stream = query({
+      turnStrategy: { compactStrategy, fallbackModel, toolLoopPolicy },
+      ...
+    })
     return consume(stream)
   }
 }
 
 // 轮次层可以持续替换策略
-function query({ strategy, ...params }) {
-  return runTurnLoop(strategy, params)
+function query({ turnStrategy, ...params }) {
+  return runTurnLoop(turnStrategy, params)
 }
 ```
 
-这样以后你改的是 compact / fallback / tool loop 策略，而不是每次都去碰会话持久化和 transcript 边界。
+这里的 `turnStrategy` 不一定是源码里的真实字段名，它只是一个更具体的示意：compact、fallback、tool loop 这些“本轮如何推进”的策略，可以独立变化，而不必每次都去碰会话持久化和 transcript 边界。
 
 ### 5.2 可恢复：transcript、resume、SDK 输出翻译有了明确归属
 
@@ -587,21 +594,32 @@ sequenceDiagram
 
 这里再补一个对 `tombstone` 的直觉理解：它更像“这个位置原本有消息/块，但因为 fallback、清理、兼容性处理等原因被逻辑上作废了”。有了这种显式占位，外层做 transcript、调试和 SDK 翻译时才不会把内部状态变化误读成“消息凭空消失”。
 
+如果用一个极简 JSON 感受一下，它大概更像：
+
+```ts
+{ type: 'tombstone', originalId: 'msg_123', reason: 'fallback_cleanup' }
+```
+
+重点不是业务内容，而是显式告诉外层：“这里原本有东西，但现在被逻辑上作废了。”
+
 ---
 
 ## 8. 如果你也要做 Agent Runtime，这一层最值得学什么
 
-我觉得至少有 5 条。
+我觉得至少有 4 条。
 
 ### 8.1 不要把“会话生命周期”和“单轮状态机”写在一起
 
 这是后面很多可恢复、可扩展、可观测能力能否成立的前提。
 
-### 8.2 会话层先负责“接受并记录”，轮次层再负责“推进并收束”
+具体实践方式就是：
+
+- 会话层先负责“接受并记录”
+- 轮次层再负责“推进并收束”
 
 一旦系统接受了用户输入，会话层就应该尽快把它纳入状态，而不是等整轮跑完再说。
 
-### 8.3 轮次层要敢于显式建状态对象
+### 8.2 轮次层要敢于显式建状态对象
 
 不要害怕状态机。复杂 Agent 的轮次执行，本来就是状态机。
 
@@ -614,13 +632,13 @@ sequenceDiagram
 - stop hook 是否已经激活过
 - 这一次继续，是因为 tool loop 还是因为 compact / recovery
 
-这也是为什么我会说：一旦你把这层看成状态机，Agent Runtime 的内部流程图就会清晰很多。
+一旦把这层当成状态机来看，Agent Runtime 的内部流程图会清晰很多。
 
-### 8.4 把 compact、fallback、tool loop 当成同一类问题
+### 8.3 把 compact、fallback、tool loop 当成同一类问题
 
 它们本质上都在修改“本轮如何继续”。统一到轮次层，系统会清晰很多。
 
-### 8.5 外层尽量输出标准消息流，而不是把 UI 耦死在核心循环上
+### 8.4 外层尽量输出标准消息流，而不是把 UI 耦死在核心循环上
 
 这样后面接 REPL、SDK、日志、测试、录制、回放都会容易很多。
 

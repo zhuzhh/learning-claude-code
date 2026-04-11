@@ -34,7 +34,7 @@
 | 02 | [启动链路拆解：Claude Code 为什么能在大系统里把冷启动压下来？](./src/02-startup.md) | 启动优化到底在优化什么 |
 | 03 | [QueryEngine 与 query.ts：为什么 Agent 运行时要分“会话层”和“轮次层”？](./src/03-query-engine.md) | 为什么不能一个大循环全做完 |
 | 04 | [工具系统与安全边界：Claude Code 如何把能力暴露给模型，又不让它失控？](./src/04-tool-runtime-security.md) | 工具协议与运行时治理如何一起成立 |
-| 05 | 权限与安全边界：为什么工具越强，运行时反而越保守（规划中） | 安全为什么一定是多层边界 |
+| 05 | 权限系统内核：Claude Code 如何把 trust、mode、classifier 和 approval 串成一条决策链（规划中） | 同一条工具请求为什么会经过多层判断 |
 | 06 | 上下文工程：Claude Code 为什么不把所有信息都塞进 prompt（规划中） | 长会话为什么不能只靠上下文窗口 |
 | 07 | 终端 UI 架构：Claude Code 为什么不用 readline，而要用 React 加 Ink（规划中） | 复杂 CLI 为什么会演化成终端里的前端应用 |
 | 08 | Transcript、compact 与 resume：Claude Code 为什么能把长任务接着聊下去（规划中） | 恢复的到底是聊天记录还是运行时语义 |
