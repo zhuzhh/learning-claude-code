@@ -23,6 +23,7 @@
 - 系列总目录：[README.md](./README.md)
 - 第 1 篇：[拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md)
 - 第 2 篇：[启动链路拆解：Claude Code 为什么能在大系统里把冷启动压下来？](./src/02-startup.md)
+- 第 3 篇：[QueryEngine 与 query.ts：为什么 Agent 运行时要分“会话层”和“轮次层”？](./src/03-query-engine.md)
 
 ## 当前目录
 
@@ -30,7 +31,7 @@
 | --- | --- | --- |
 | 01 | [拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md) | 为什么它值得逐层拆开 |
 | 02 | [启动链路拆解：Claude Code 为什么能在大系统里把冷启动压下来？](./src/02-startup.md) | 启动优化到底在优化什么 |
-| 03 | QueryEngine 与 query：为什么 Agent 运行时要分会话层和轮次层（规划中） | 为什么不能一个大循环全做完 |
+| 03 | [QueryEngine 与 query.ts：为什么 Agent 运行时要分“会话层”和“轮次层”？](./src/03-query-engine.md) | 为什么不能一个大循环全做完 |
 | 04 | 工具系统设计：Claude Code 的 Tool 为什么不是普通函数调用（规划中） | 工具协议与函数调用有什么本质区别 |
 | 05 | 权限与安全边界：为什么工具越强，运行时反而越保守（规划中） | 安全为什么一定是多层边界 |
 | 06 | 上下文工程：Claude Code 为什么不把所有信息都塞进 prompt（规划中） | 长会话为什么不能只靠上下文窗口 |

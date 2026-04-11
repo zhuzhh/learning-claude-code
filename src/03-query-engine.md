@@ -13,6 +13,8 @@ Claude Code 把核心执行拆成 `QueryEngine.ts` 和 `query.ts`，不是为了
 
 这层拆分，决定了 Claude Code 不是“一个大循环 Agent”，而是一个能持续演进的 Agent Runtime。
 
+本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
+
 ---
 
 ## 1. 为什么“大循环式 Agent”迟早会写崩
@@ -573,13 +575,13 @@ Claude Code 的高明之处在于，它没有试图用一个大循环强行承�
 
 ## 源码锚点
 
-- [`QueryEngine.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/QueryEngine.ts)
-- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/query.ts)
-- [`context.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/context.ts)
-- [`history.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/history.ts)
-- [`cost-tracker.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/cost-tracker.ts)
-- [`services/compact/`](https://github.com/zhuzhh/claude-code-cli/tree/main/services/compact)
-- [`utils/processUserInput/`](https://github.com/zhuzhh/claude-code-cli/tree/main/utils/processUserInput)
+- [`QueryEngine.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/QueryEngine.ts)
+- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/query.ts)
+- [`context.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/context.ts)
+- [`history.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/history.ts)
+- [`cost-tracker.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/cost-tracker.ts)
+- [`services/compact/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/services/compact)
+- [`utils/processUserInput/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/processUserInput)
 
 ## 可作为文中配图的重点句
 
