@@ -62,31 +62,31 @@ Claude Code 当前明显以 Anthropic 的 `tool_use` / `tool_result` 语义为�
 
 先是能力描述：
 
-- `description()`
-- `prompt()`
-- `inputSchema`
+- `description()`：告诉模型“这个工具是干什么的”
+- `prompt()`：给模型补更细的使用说明
+- `inputSchema`：定义这个工具允许接收什么参数
 
 这组字段回答的是：模型到底把这个工具理解成什么，它应该怎么调用。
 
 再是校验与权限：
 
-- `validateInput()`
-- `checkPermissions()`
+- `validateInput()`：schema 通过后，再做一层更贴近语义的校验
+- `checkPermissions()`：判断这次调用在当前权限模式下能不能执行
 
 这里最关键的是 `checkPermissions()`。Schema 只能回答“参数像不像”，它回答不了“这次调用在当前 mode、当前目录、当前规则下能不能做”。
 
 然后是安全属性：
 
-- `isConcurrencySafe()`
-- `isReadOnly()`
-- `isDestructive()`
-- `maxResultSizeChars`
+- `isConcurrencySafe()`：声明这个工具能不能和别的工具并发跑
+- `isReadOnly()`：声明这次调用是不是只读
+- `isDestructive()`：声明这次调用是不是破坏性动作
+- `maxResultSizeChars`：限制结果最多保留多少字符
 
 这些字段回答的是：这个工具的副作用等级有多高，以及运行时在调度和结果治理时该怎么对待它。
 
 最后是可观测性：
 
-- `backfillObservableInput()`
+- `backfillObservableInput()`：给 transcript、hook、权限提示等观察者补一份更适合展示的输入
 
 它不改变真正发给工具的输入，而是给 transcript、hook、权限提示这些观察者补一份更适合展示的输入。
 
