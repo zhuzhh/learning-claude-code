@@ -59,7 +59,7 @@ Claude Code 的拆法，本质上是在解决这个问题。
 
 ## 2. `QueryEngine` 在解决什么，`query.ts` 又在解决什么
 
-可以先用一句最简单的话概括：
+先把两层角色分开看，直觉会建立得最快：
 
 - `QueryEngine` 是外层导演
 - `query.ts` 是内层发动机
@@ -135,7 +135,7 @@ Claude Code 的拆法，本质上是在解决这个问题。
 
 它们都不是“本轮执行结束就应该销毁”的临时值。
 
-换句话说，`QueryEngine` 存在的意义就是让系统知道：
+换个更直白的说法，`QueryEngine` 存在的意义就是让系统知道：
 
 **我们现在不是在处理一条孤立请求，而是在推进一段已经开始的会话。**
 
@@ -169,7 +169,7 @@ Claude Code 的拆法，本质上是在解决这个问题。
 - `updateFileHistoryState`
 - `updateAttributionState`
 
-这说明 Claude Code 并不是“先处理输入，再临时拼点参数给工具”，而是：
+Claude Code 并不是“先处理输入，再临时拼点参数给工具”，而是：
 
 **先建立一份运行时上下文，再让输入处理、附件注入、工具执行、状态同步共用它。**
 
@@ -210,7 +210,7 @@ const {
 
 这里的 `shouldBypassModel` 值得专门点一下：如果它是 `true`，`QueryEngine` 可能会跳过后续 `query()` 调用，直接返回本地处理后的消息流。最典型的场景就是某些 slash command 只需要本地执行，不需要再进模型。
 
-也就是说，`processUserInput()` 不是直接去改 `queryLoop()` 里的状态对象，而是先把输入收敛成一份会话层可消费的标准结果，再由 `submitMessage()` 决定后续要不要写 transcript、要不要进入 `query()`
+`processUserInput()` 不是直接去改 `queryLoop()` 里的状态对象，而是先把输入收敛成一份会话层可消费的标准结果，再由 `submitMessage()` 决定后续要不要写 transcript、要不要进入 `query()`
 
 这里两个概念很值得顺手说明一下：
 
@@ -250,7 +250,7 @@ Claude Code 的答案是：会话层来做。
 
 **系统接受了用户输入，就要尽快把这件事写进可恢复介质。**
 
-也就是说，`QueryEngine` 不是只管“请求能不能跑起来”，它还管“这段会话以后能不能接着跑”。
+`QueryEngine` 不是只管“请求能不能跑起来”，它还管“这段会话以后能不能接着跑”。
 
 ---
 
@@ -298,7 +298,7 @@ let state: State = {
 - 处理 tool result budget
 - 进行 snip、microcompact、context collapse、autocompact
 
-这说明在 Claude Code 里，“调用模型前的上下文整理”已经是轮次层的重要职责，而不是会话层顺手做的准备动作。
+在 Claude Code 里，“调用模型前的上下文整理”已经是轮次层的重要职责，而不是会话层顺手做的准备动作。
 
 这里的 `compact boundary` 可以理解成一条正式边界线：它告诉系统“这条线之前的历史已经被摘要化了，现在真正参与计算的是边界之后的有效视图”。它不是普通标记，而是 resume、transcript、SDK 输出都会认的一类系统事件。
 
@@ -343,7 +343,7 @@ let state: State = {
 - 现在可以切换 loading / spinner 状态
 - 可以开始记这轮的 TTFT、耗时、链路埋点
 
-也就是说，`stream_request_start` 虽然不承载业务结果，却是一个非常重要的“可观测起点”事件。没有它，UI、SDK、profiling 很难准确知道“这一轮真正开始请求模型”的时刻。
+`stream_request_start` 虽然不承载业务结果，却是一个非常重要的“可观测起点”事件。没有它，UI、SDK、profiling 很难准确知道“这一轮真正开始请求模型”的时刻。
 
 ### 4.3 它关心的是“模型流式输出期间如何处理异常路径”
 
@@ -357,7 +357,7 @@ let state: State = {
 - fallback 触发后的 orphan message 清理
 - protected thinking block 的兼容处理
 
-这说明真正复杂的 Agent 轮次，不是“拿到一整段 assistant 回复后再处理”，而是：
+真正复杂的 Agent 轮次，不是“拿到一整段 assistant 回复后再处理”，而是：
 
 **在模型还没说完的时候，系统已经在和它协同推进执行。**
 
@@ -421,7 +421,7 @@ let state: State = {
 
 ---
 
-## 5. 这一拆，为什么会带来三类特别重要的工程收益
+## 5. 拆开之后，工程收益会立刻出现
 
 ### 5.1 可扩展：会话可以稳定，轮次可以激进演化
 
@@ -604,9 +604,9 @@ sequenceDiagram
 
 ---
 
-## 8. 如果你也要做 Agent Runtime，这一层最值得学什么
+## 8. 把这层设计迁回自己项目时，我最看重什么
 
-我觉得至少有 4 条。
+如果要带走几条最硬的经验，我会先记下面这 4 条。
 
 ### 8.1 不要把“会话生命周期”和“单轮状态机”写在一起
 
@@ -644,14 +644,14 @@ sequenceDiagram
 
 ---
 
-## 9. 收尾：这不是拆文件，而是在拆复杂度
+## 9. 收尾
 
 这层拆分真正拆开的，不是文件，而是两种复杂度：
 
 - 会话复杂度
 - 轮次复杂度
 
-所以这篇文章的最终结论是：
+把结论再压短一点：
 
 **QueryEngine 和 query.ts 的拆分，本质上不是代码组织技巧，而是 Agent Runtime 从 Demo 走向产品的分水岭。**
 
