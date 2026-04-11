@@ -1,5 +1,3 @@
-# learning-claude-code
-
 # 拆开 Claude Code
 
 > 一组围绕 Claude Code CLI 源码展开的中文架构拆解文章。
@@ -22,26 +20,26 @@
 
 ## 推荐从这里开始
 
-- 系列总目录：[p1/README.md](./p1/README.md)
-- 第 1 篇：[拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./p1/01-Claude-Code-为什么值得逐层拆开.md)
+- 系列总目录：[README.md](./README.md)
+- 第 1 篇：[拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md)
 
-## 第一季目录
+## 当前目录
 
 | 篇次 | 文章 | 核心问题 |
 | --- | --- | --- |
-| 01 | [拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./p1/01-Claude-Code-为什么值得逐层拆开.md) | 为什么它值得逐层拆开 |
-| 02 | [启动链路拆解：它为什么能在大系统里把冷启动压下来](./p1/02-启动链路拆解-它为什么能在大系统里把冷启动压下来.md) | 启动优化到底在优化什么 |
-| 03 | [QueryEngine 与 query：为什么 Agent 运行时要分会话层和轮次层](./p1/03-QueryEngine与query-为什么Agent运行时要分会话层和轮次层.md) | 为什么不能一个大循环全做完 |
-| 04 | [工具系统设计：Claude Code 的 Tool 为什么不是普通函数调用](./p1/04-工具系统设计-Claude-Code的Tool为什么不是普通函数调用.md) | 工具协议与函数调用有什么本质区别 |
-| 05 | [权限与安全边界：为什么工具越强，运行时反而越保守](./p1/05-权限与安全边界-为什么工具越强运行时反而越保守.md) | 安全为什么一定是多层边界 |
-| 06 | [上下文工程：Claude Code 为什么不把所有信息都塞进 prompt](./p1/06-上下文工程-Claude-Code为什么不把所有信息都塞进prompt.md) | 长会话为什么不能只靠上下文窗口 |
-| 07 | [终端 UI 架构：Claude Code 为什么不用 readline，而要用 React 加 Ink](./p1/07-终端UI架构-Claude-Code为什么不用readline而要用React加Ink.md) | 复杂 CLI 为什么会演化成终端里的前端应用 |
-| 08 | [Transcript、compact 与 resume：Claude Code 为什么能把长任务接着聊下去](./p1/08-Transcript-compact与resume-Claude-Code为什么能把长任务接着聊下去.md) | 恢复的到底是聊天记录还是运行时语义 |
-| 09 | [Hooks、Skills、Plugins：Claude Code 怎样在可扩展和可控之间找到平衡](./p1/09-Hooks-Skills-Plugins-Claude-Code怎样在可扩展和可控之间找到平衡.md) | 扩展系统如何既开放又不失控 |
+| 01 | [拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md) | 为什么它值得逐层拆开 |
+| 02 | 启动链路拆解：它为什么能在大系统里把冷启动压下来（规划中） | 启动优化到底在优化什么 |
+| 03 | QueryEngine 与 query：为什么 Agent 运行时要分会话层和轮次层（规划中） | 为什么不能一个大循环全做完 |
+| 04 | 工具系统设计：Claude Code 的 Tool 为什么不是普通函数调用（规划中） | 工具协议与函数调用有什么本质区别 |
+| 05 | 权限与安全边界：为什么工具越强，运行时反而越保守（规划中） | 安全为什么一定是多层边界 |
+| 06 | 上下文工程：Claude Code 为什么不把所有信息都塞进 prompt（规划中） | 长会话为什么不能只靠上下文窗口 |
+| 07 | 终端 UI 架构：Claude Code 为什么不用 readline，而要用 React 加 Ink（规划中） | 复杂 CLI 为什么会演化成终端里的前端应用 |
+| 08 | Transcript、compact 与 resume：Claude Code 为什么能把长任务接着聊下去（规划中） | 恢复的到底是聊天记录还是运行时语义 |
+| 09 | Hooks、Skills、Plugins：Claude Code 怎样在可扩展和可控之间找到平衡（规划中） | 扩展系统如何既开放又不失控 |
 
-## 这一季在讲什么
+## 这个系列在讲什么
 
-这一季其实围绕同一个问题展开：
+当前这组文章围绕同一个问题展开：
 
 **当 Agent 从“能调模型的原型”走向“要长期运行的产品”时，哪些复杂度必须被工程化？**
 
@@ -59,6 +57,7 @@ Claude Code 给出的答案包括：
 
 - 文章默认使用中文写作。
 - 文中的源码引用会尽量附上 GitHub 可点击链接，方便对照阅读。
+- 为避免后续仓库更新导致链接漂移，源码链接会尽量固定到具体 commit 快照。
 - 每篇文章都优先回答“为什么这么设计”，而不是只做代码翻译。
 
 ## 说明
