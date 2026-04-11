@@ -75,24 +75,9 @@ flowchart TD
 
 它前半段解决“平时给模型看什么”，后半段解决“出事以后还能从哪里接着跑”。
 
-### 2.1 先记住这 4 条总原则
+### 2.1 如果代入大多数 Agent 团队，最常见的痛点分别对应什么
 
-后面章节很多，其实都在反复展开同一组判断。先把它们压成 4 条，读全文会更轻松：
-
-1. 稳定前缀和动态尾部要分开
-   - 稳定规则、工具协议、长期上下文尽量保持前置且稳定；高频变化的信息尽量后置到 `delta` / `attachment`
-2. memory 不该全量常驻，而应分层并按需召回
-   - 规则型 memory、路径型 memory、语义型 recall 解决的不是同一个问题
-3. 先治理最膨胀的内容，再做更重的压缩
-   - 工具结果预算通常比 summary 更早该处理
-4. compact、boundary、transcript、resume 必须作为一套连续机制设计
-   - compact 不是“塞一段摘要”，恢复也不是“重播聊天记录”
-
-后文会分别把这 4 条拆开；如果你只想抓主线，记住这里就够了。
-
-### 2.2 如果代入大多数 Agent 团队，最常见的痛点分别对应什么
-
-如果把这篇文章当成“诊断手册”，最值得先对照的是下面这张表：
+先把常见故障面摆出来，会比先记术语更容易读懂后面的设计：
 
 | 常见症状 | 典型根因 | 对应解法 | 本文位置 |
 | --- | --- | --- | --- |
@@ -104,30 +89,6 @@ flowchart TD
 | 明明做了很多优化，但成本还是高 | 只看“字多不多”，没看 cache 友好性 | 稳定前缀、delta、prompt cache 视角 | 3.4 |
 
 这张表的意义在于：Claude Code 这套设计并不是“模块很多”，而是它把市面上最常见的上下文故障，拆成了几类可分别治理的问题。
-
-### 2.3 一句话速查：你现在该先看哪一层
-
-如果你不是来通读原理，而是想快速定位“我现在这个故障该抄哪一层”，可以先看这张迷你决策图：
-
-```mermaid
-flowchart LR
-    A[你现在最痛的问题?] --> B{上下文太长 / 太贵?}
-    B -->|是| C[先看第 3 / 4 / 6 节<br/>稳定前缀 + 动态尾部 + 工具结果预算]
-    B -->|否| D{compact 后模型变笨?}
-    D -->|是| E[先看第 7 / 8 节<br/>多级 compact + compact_boundary + preserved segment]
-    D -->|否| F{resume 后行为异常?}
-    F -->|是| G[先看第 9 / 10 / 11 节<br/>transcript 先写 + 恢复运行时状态]
-    F -->|否| H{memory 混乱 / 工具太多?}
-    H -->|是| I[先看第 5 / 4.3 节<br/>按需召回 + deferred tools]
-    H -->|否| J[先看第 12 / 13 节<br/>用案例和迁移清单反推]
-```
-
-如果想再压成 4 句：
-
-- 上下文又长又贵：先保前缀稳定，再治理大工具结果
-- compact 之后变笨：别只做摘要，要显式立 `compact_boundary`
-- resume 之后不对劲：先检查是不是只恢复了消息，没有恢复运行时
-- memory 和工具越来越乱：先把“常驻”改成“按需召回 / 延迟暴露”
 
 ---
 
@@ -549,7 +510,7 @@ queryLoop()
 
 所以它不是“语义上看起来相关”，而是“你已经真的走到这个目录了，那这个目录对应的规则就该生效”。
 
-如果压成一句话：
+更直白一点看：
 
 - `relevant_memories` 解决“这件事在语义上像不像和当前任务有关”
 - `nested_memory` 解决“你现在已经进入这个路径作用域了没有”
@@ -599,7 +560,7 @@ Claude Code 在 `query.ts` 里专门有一层：
 
 而且这一步发生在 microcompact 之前。
 
-这说明它非常明确地在做一个顺序判断：
+这里的顺序是明确的：
 
 **先控制“最膨胀的那类内容”，再做后续压缩。**
 
@@ -695,11 +656,9 @@ Claude Code 的路径更像这样：
 
 ## 8. 第六层：compact 之后还能继续工作，靠的是 boundary
 
-这是前面第 4 条总原则真正落地的地方。
-
 很多系统也会 compact，但问题出在 compact 之后谁来承认“表示已经切换了”。Claude Code 的答案是显式写入 `compact_boundary`。
 
-它的作用可以压成一句话：
+它的作用可以直接理解成：
 
 **告诉 transcript、resume、SDK：从这里开始，系统认的是边界之后这份新视图。**
 
@@ -859,7 +818,7 @@ Read(logs/build.log) -> 预览前 2KB
 
 Claude Code 选择的是最后这一条路。
 
-如果把前面的 4 条总原则再压成一句方法论，它更像是在说：
+把前面的主线收束一下，它更像是在说：
 
 **能靠稳定前缀解决的，不放动态尾部；能靠 delta 解决的，不重写前缀；能靠 compact 解决的，不靠生硬截断；能靠 transcript 追溯的，不强行把所有细节都常驻窗口。**
 
@@ -871,11 +830,9 @@ Claude Code 选择的是最后这一条路。
 
 ### 12.1 不是所有团队都该一次性上完整方案
 
-这里也要克制一点说：
-
 **Claude Code 这套方案很强，但也更重。**
 
-如果你的系统还在很早期，没必要一上来把 transcript、resume、memory recall、compact pipeline 全部做齐。更现实的做法是按问题规模分层升级：
+如果系统还在很早期，通常没有必要一开始就把 transcript、resume、memory recall、compact pipeline 全部做齐。更现实的做法是按问题规模分层升级：
 
 | 你的系统状态 | 暂时不用急着做 | 最该先做 |
 | --- | --- | --- |
@@ -884,20 +841,13 @@ Claude Code 选择的是最后这一条路。
 | 已经有长任务、自动续跑、恢复需求 | 不能再只靠 summary | transcript、compact boundary、运行时恢复 |
 | 工具池很大、插件很多、MCP 动态变化多 | 全量常驻工具 schema | ToolSearch、延迟暴露、cache 友好设计 |
 
-所以这篇文章最适合的读法不是“照单全抄”，而是：
+更合适的读法不是“照单全抄”，而是：
 
 **先找到你当前最痛的那个故障面，再抄对应那一层机制。**
 
 ### 12.2 如果你不用 Claude，哪些结论依然成立
 
-这一点需要说得更直接一点：本文确实大量借用了 Claude Code 的源码细节，尤其是 `cache_creation_input_tokens`、`cache_read_input_tokens` 这类 Anthropic 特有指标；但这不等于整套方法只能服务 Claude 模型。
-
-这里的判断依据有两层：
-
-- 第一层是本仓库源码本身，证明 Claude Code 确实围绕稳定前缀、`ToolSearch`、replacement、boundary、transcript、resume 在组织运行时
-- 第二层是其他模型/推理栈的官方文档，证明“前缀复用 / context caching / prefix caching”并不是 Anthropic 独有机制
-
-需要单独说明的是：下面关于“如果没有细粒度 prompt cache 指标，也仍然值得保护稳定前缀”的说法，属于基于这些官方机制做的工程推论，不是某一家厂商文档里的原句。对应 URL 我放在文末。
+本文确实大量借用了 Claude Code 的源码细节，尤其是 `cache_creation_input_tokens`、`cache_read_input_tokens` 这类 Anthropic 特有指标；但这不等于整套方法只能服务 Claude 模型。真正可迁移的部分，更多来自运行时组织方式本身，而不是这些字段名字。
 
 真正通用的，其实是下面这些设计判断：
 
@@ -911,18 +861,13 @@ Claude Code 选择的是最后这一条路。
 | prompt cache 指标化观测 | 部分依赖 | 不同厂商暴露的 cache 统计和粒度差异很大 |
 | deferred tools 的 cache 红利 | 部分依赖 | 延迟暴露本身通用，但“是否有明显 cache 加成”取决于模型平台 |
 
-换句话说，Claude 特有的不是“稳定前缀值得保护”，而是它把这件事暴露成了更清晰的工程指标。
+Claude 特有的不是“稳定前缀值得保护”，而是它把这件事暴露成了更清晰的工程指标。
 
-如果你用的是 GPT、Gemini，甚至是本地模型，大致可以按三层来改造：
+如果你用的是 GPT、Gemini，甚至是本地模型，大致可以沿三条线改造：
 
-1. 保留通用层
-   - 继续使用稳定前缀 / 动态尾部、工具结果预算、多级 compact、`compact_boundary`、transcript 先写、运行时恢复
-2. 替换 cache 层
-   - 如果平台有前缀缓存或 KV cache，就把“保护稳定前缀”改写成“提高前缀复用率”
-   - 如果平台没有显式 cache 指标，就把它退化成“减少前缀抖动、减少重复重发”
-3. 放宽观测层
-   - 不再强求 `cache_read_input_tokens`
-   - 改看首轮/续轮延迟、平均输入 token、压缩后继续完成率、恢复成功率
+1. 先保留通用层：稳定前缀 / 动态尾部、工具结果预算、多级 compact、`compact_boundary`、transcript 先写、运行时恢复。
+2. 再替换 cache 层：如果平台有前缀缓存或 KV cache，就把“保护稳定前缀”改写成“提高前缀复用率”；如果平台没有显式 cache 指标，就把它退化成“减少前缀抖动、减少重复重发”。
+3. 最后调整观测层：不再强求 `cache_read_input_tokens`，改看首轮/续轮延迟、平均输入 token、压缩后继续完成率、恢复成功率。
 
 可以更具体一点看：
 
@@ -936,9 +881,7 @@ Claude Code 选择的是最后这一条路。
   - 往往更需要激进的工具结果预算、滑动窗口、外部记忆
   - 但代价是连续性更容易受损，所以 `compact_boundary` 和 transcript 反而更值得保留
 
-也因此，真正需要改造的不是“要不要做这些机制”，而是“你能用什么底层设施来近似 Claude Code 的 cache 友好设计”。
-
-一个更现实的替代策略是：
+真正需要改造的，不是“要不要做这些机制”，而是“你能用什么底层设施去近似 Claude Code 的 cache 友好设计”。更具体一点，可以这样落：
 
 - 没有 prompt cache 指标时，把“稳定前缀”视为减少重复输入的结构纪律
 - 没有强 cache 能力时，更积极使用“滑动窗口 + 外部记忆 + 结果落盘”
@@ -950,9 +893,7 @@ Claude Code 选择的是最后这一条路。
 - 首次召回外部记忆的延迟会更明显
 - 模型对旧约束的保持能力，可能更依赖 transcript / archive 追溯，而不是窗口内常驻
 
-所以我的真实判断是：
-
-**这篇文章里最值得迁移的，不是 Anthropic 的 cache 字段本身，而是“围绕可复用前缀、可恢复边界、可持续上下文”来组织运行时。**
+**最值得迁移的，不是 Anthropic 的 cache 字段本身，而是“围绕可复用前缀、可恢复边界、可持续上下文”来组织运行时。**
 
 ### 12.3 一个最小案例：大日志分析任务是怎么被接住的
 
@@ -1118,7 +1059,7 @@ assistant:
 - 中断没有让系统失忆
 - resume 之后还能像同一段任务那样继续推进
 
-如果把这个案例再压成一句话，它其实就是：
+这个案例真正要说明的是：
 
 **用户发起一个会膨胀、会压缩、会中断的长任务，而运行时依然能把它当成同一段工作持续接住。**
 
@@ -1126,15 +1067,15 @@ assistant:
 
 ## 13. 如果迁移到自己的 Agent，最值得优先抄什么
 
-前面的 4 条总原则已经给了判断框架，这里只保留迁移动作，不再重复定义。
+前面的分析已经给了判断框架，这里只保留迁移动作，不再重复定义。
 
 ### 13.1 先把上下文拆成稳定前缀和动态尾部
 
-这是大多数 Agent 最该先做的一步。
+这通常是最先能见效的一步。
 
-- 不要把所有信息都堆在一个 system prompt 里
-- 高频变化的信息优先走 `delta` / `attachment`
-- 工具池、日期、动态服务状态、晚连接能力都应该尽量后置
+- 更稳妥的做法不是把所有信息都堆在一个 system prompt 里
+- 高频变化的信息更适合走 `delta` / `attachment`
+- 工具池、日期、动态服务状态、晚连接能力更适合后置
 
 如果这一步没做，后面的 memory、compact、resume 往往都会建立在一个不稳定前缀上，收益会被大幅稀释。
 
@@ -1166,15 +1107,15 @@ assistant:
 - 让 transcript、resume、SDK 输出都认这条边界
 - 把“旧表示 -> 新工作视图”的切换正式化
 
-没有 boundary，前面第 8 到 10 节讲的恢复链条就会断。
+没有 boundary，前面第 8 到 10 节那条恢复链条就很容易断掉。
 
 ### 13.5 用户输入先记账，再推进执行
 
-只要你开始支持恢复，就应该把 transcript 提前成正式账本。
+一旦系统开始支持恢复，transcript 就更适合提前成为正式账本。
 
 - 用户输入一旦被接受，就尽快持久化
 - 不要等整轮成功以后再记账
-- assistant、tool_result、compact boundary 都要区分语义写入
+- assistant、tool_result、compact boundary 最好区分语义写入
 
 这一步解决的是“系统承认发生过什么”，对应第 9 节的记账语义。
 
@@ -1190,7 +1131,7 @@ assistant:
 
 ### 13.7 用指标验证上下文系统到底有没有变好
 
-做到这一步，最好别只凭感觉判断效果。
+做到这一步，最好不要只凭感觉判断效果。
 
 至少可以看这几类指标：
 
@@ -1389,9 +1330,9 @@ safe_estimate = ceil(rough_estimate * 4 / 3)
 - [`utils/attachments.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/attachments.ts)
 - [`utils/transcriptSearch.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/transcriptSearch.ts)
 
-## 外部参考：非 Claude 模型适配依据
+## 参考资料
 
-下面这些链接用于支撑第 `12.2` 节里“跨模型适配”的判断。它们不证明 Claude Code 的具体实现，而是证明其他主流模型/推理栈也在围绕“前缀复用”建设能力。
+先放几组和正文判断直接相关的资料。它们不证明 Claude Code 的具体实现，但能支撑第 `12.2` 节里“跨模型适配”的讨论，也能帮助理解为什么“前缀复用”不只是 Anthropic 一家的问题。
 
 - Anthropic Prompt Caching
   - https://docs.anthropic.com/zh-CN/docs/build-with-claude/prompt-caching
@@ -1412,15 +1353,8 @@ safe_estimate = ceil(rough_estimate * 4 / 3)
 2. `delta` / `attachment`、工具结果预算、`compact_boundary`、transcript 先写、运行时恢复，属于模型无关的运行时设计。
 3. 如果目标平台没有像 Claude 那样清晰的 cache 指标，就应该把“保护前缀”退化成“减少重复输入、提高可复用前缀比例”的工程目标。
 
-## 扩展阅读
+如果想继续往外看，再补几组更偏延伸阅读的资料：
 
-如果你想继续把这篇文章的主线往外扩，可以沿着下面几条线读：
-
-- 官方缓存文档
-  - Anthropic Prompt Caching: https://docs.anthropic.com/zh-CN/docs/build-with-claude/prompt-caching
-  - OpenAI Prompt Caching: https://developers.openai.com/api/docs/guides/prompt-caching
-  - Gemini Context Caching: https://ai.google.dev/gemini-api/docs/caching/
-  - vLLM Automatic Prefix Caching: https://docs.vllm.ai/en/stable/features/automatic_prefix_caching.html
 - 长上下文位置偏置
   - *Lost in the Middle: How Language Models Use Long Contexts*: https://arxiv.org/abs/2307.03172
   - 适合对照本文第 5 节的“后加载优先级”一起看。它不能直接证明 Claude Code 的实现，但能帮助理解“为什么不要把最重要的信息埋在中间”。
