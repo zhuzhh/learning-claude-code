@@ -1,10 +1,10 @@
 # 上下文与恢复：Claude Code 如何让长任务在压缩、中断之后仍然接得上？
 
-## 一句话先说结论
+## 先说核心判断
 
 Claude Code 的上下文系统，最值得学的不是某一个压缩技巧，而是它把**上下文管理、压缩边界、持久化记录、恢复语义**做成了一条连续机制。
 
-换句话说，它解决的不是“怎么把更多信息塞进 prompt”，而是更完整的一组问题：
+它真正解决的不是“怎么把更多信息塞进 prompt”，而是更完整的一组问题：
 
 - 当下这一轮到底该给模型看什么
 - 上下文过长时，旧历史该怎么压缩
@@ -14,6 +14,8 @@ Claude Code 的上下文系统，最值得学的不是某一个压缩技巧，�
 这也是为什么我会说：Claude Code 的上下文工程，本质上是在做
 
 **以最小代价维持持续可工作状态。**
+
+本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
 
 这里先区分几个很容易混的词：
 
@@ -106,7 +108,7 @@ flowchart TD
 - git status
 - 可选 cache breaker
 
-这说明 Claude Code 并不追求每一轮都让 system context 绝对最新。
+这里能看出，Claude Code 并不追求每一轮都让 system context 绝对最新。
 
 它更在意的是：
 
@@ -160,7 +162,7 @@ flowchart TD
 
 **prompt cache 缓存的不是“答案”，而更像是“稳定前缀的处理成本”。**
 
-换句话说，如果一段 system prompt、工具定义、用户上下文在多轮之间尽量不变，那么后续请求就更容易复用这段前缀；反过来，只要前面某一块频繁抖动，后面整段的复用价值都会跟着下降。
+如果一段 system prompt、工具定义、用户上下文在多轮之间尽量不变，那么后续请求就更容易复用这段前缀；反过来，只要前面某一块频繁抖动，后面整段的复用价值都会跟着下降。
 
 这也是为什么在 `services/api/promptCacheBreakDetection.ts` 里，系统会专门监测这些变化：
 
@@ -198,7 +200,7 @@ flowchart TD
 
 甚至 `utils/api.ts` 里还显式区分了 system prompt 的 static / dynamic boundary，用不同 cache scope 去切块；`utils/forkedAgent.ts` 也直接把 `system prompt`、`tools`、`model`、`messages prefix`、`thinking config` 视为 cache-sharing 的关键参数。
 
-这说明 Claude Code 不是“先写好 prompt，再顺便吃到 cache 红利”，而是从一开始就在问：
+这也说明 Claude Code 不是“先写好 prompt，再顺便吃到 cache 红利”，而是从一开始就在问：
 
 **哪些内容必须稳定到值得复用，哪些内容必须后移到动态尾部。**
 
@@ -320,7 +322,7 @@ Claude Code 还有一个很容易被忽略的设计：
 - `ToolSearchTool` 自己永远不能被 defer
 - 某些工具是否首轮常驻，还会受特性开关影响
 
-这说明“延迟加载工具”不是静态清单，而是一种上下文调度策略。
+所以“延迟加载工具”不是静态清单，而是一种上下文调度策略。
 
 ---
 
@@ -358,7 +360,7 @@ Managed -> User -> Project -> Local
 Local > Project > User > Managed
 ```
 
-原因不神秘。源码注释直接写了：**latest files are highest priority**。也就是说，这套设计在利用一个很朴素的事实：
+原因不神秘。源码注释直接写了：**latest files are highest priority**。这套设计利用的是一个很朴素的事实：
 
 **越靠后拼进上下文的规则，模型通常越容易优先参考。**
 
@@ -432,7 +434,7 @@ queryLoop()
 - 单词太少的不搜，因为查询意图不够明确
 - 如果本会话已经 surfacing 过太多 relevant memories，也先停
 
-也就是说，记忆召回一开始就不是默认动作，而是“满足条件才触发”的背景预取。
+这也意味着，记忆召回一开始就不是默认动作，而是“满足条件才触发”的背景预取。
 
 第二步，不读全文，先扫 header。
 
@@ -460,7 +462,7 @@ queryLoop()
 - 已经 surfacing 过的文件，会在选择前先过滤掉
 - 已经通过 `FileReadTool` 读进上下文的文件，也不会重复注入
 
-这说明它追求的不是“尽量多召回”，而是“把有限的 5 个名额留给真正新鲜、真正相关的记忆”。
+它追求的不是“尽量多召回”，而是“把有限的 5 个名额留给真正新鲜、真正相关的记忆”。
 
 最后一步，才是读取正文并生成 attachment。
 
@@ -899,11 +901,11 @@ Claude Code 选择的是最后这一条路。
 
 ---
 
-## 13. 如果迁移到自己的 Agent，最值得直接抄什么
+## 13. 如果迁移到自己的 Agent，最值得优先抄什么
 
 与其记 7 条原则，不如直接按阶段迁移。
 
-### 13.1 第一阶段：先把上下文拆成稳定前缀和动态尾部
+### 13.1 先把上下文拆成稳定前缀和动态尾部
 
 这是大多数 Agent 最该先做的一步。
 
@@ -913,7 +915,7 @@ Claude Code 选择的是最后这一条路。
 
 如果这一步没做，后面的 memory、compact、resume 往往都会建立在一个不稳定前缀上，收益会被大幅稀释。
 
-### 13.2 第二阶段：先治理工具结果，再谈摘要压缩
+### 13.2 先治理工具结果，再谈摘要压缩
 
 很多团队会太早上 summary，但真正打爆窗口的常常是工具输出。
 
@@ -923,7 +925,7 @@ Claude Code 选择的是最后这一条路。
 
 不然 compact 很容易沦为给大结果擦屁股。
 
-### 13.3 第三阶段：长记忆要按需召回，不要全量常驻
+### 13.3 长记忆按需召回，不要全量常驻
 
 这时再引入 memory 才更划算。
 
@@ -933,7 +935,7 @@ Claude Code 选择的是最后这一条路。
 
 记忆系统不是比谁塞得多，而是比谁召回得准。
 
-### 13.4 第四阶段：compact 一定要显式立边界
+### 13.4 compact 一定要显式立边界
 
 如果会话开始变长，光有“摘要能力”还不够。
 
@@ -943,7 +945,7 @@ Claude Code 选择的是最后这一条路。
 
 没有 boundary，resume 会越来越脆。
 
-### 13.5 第五阶段：用户输入先记账，再推进执行
+### 13.5 用户输入先记账，再推进执行
 
 只要你开始支持恢复，就应该把 transcript 提前成正式账本。
 
@@ -953,7 +955,7 @@ Claude Code 选择的是最后这一条路。
 
 这一步解决的是“系统承认发生过什么”。
 
-### 13.6 第六阶段：恢复时优先恢复运行时，不是全量历史
+### 13.6 恢复时优先恢复运行时，不是全量历史
 
 最后再把 resume 做完整。
 
@@ -963,7 +965,7 @@ Claude Code 选择的是最后这一条路。
 
 这样系统才不会越恢复越重，也不会恢复后“长得像同一段历史，行为却已经不是同一个运行时”。
 
-### 13.7 第七阶段：用指标验证上下文系统到底有没有变好
+### 13.7 用指标验证上下文系统到底有没有变好
 
 做到这一步，最好别只凭感觉判断效果。
 
@@ -979,7 +981,7 @@ Claude Code 选择的是最后这一条路。
 
 ---
 
-## 14. 收尾：Claude Code 的上下文工程，不是在堆料，而是在维持连续性
+## 14. 最后看它到底在解决什么
 
 如果只从表面看，Claude Code 的上下文系统会显得很复杂：
 
@@ -1002,7 +1004,7 @@ Claude Code 的答案不是“交给更大的上下文窗口”，也不是“�
 
 **把上下文做成一条可治理、可压缩、可恢复、对 cache 友好的运行时流水线。**
 
-所以这篇文章最后的结论是：
+最后把这一篇收成一句话：
 
 **Claude Code 的上下文与恢复系统，真正保存下来的不是更多文本，而是被压缩、被裁剪、被中断之后仍然成立的运行时语义。**
 
@@ -1148,12 +1150,12 @@ safe_estimate = ceil(rough_estimate * 4 / 3)
 
 ## 源码锚点
 
-- [`context.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/context.ts)
-- [`QueryEngine.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/QueryEngine.ts)
-- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/query.ts)
-- [`main.tsx`](https://github.com/zhuzhh/claude-code-cli/blob/master/main.tsx)
-- [`history.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/history.ts)
-- [`memdir/`](https://github.com/zhuzhh/claude-code-cli/tree/main/memdir)
-- [`services/compact/`](https://github.com/zhuzhh/claude-code-cli/tree/main/services/compact)
-- [`utils/attachments.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/utils/attachments.ts)
-- [`utils/transcriptSearch.ts`](https://github.com/zhuzhh/claude-code-cli/blob/master/utils/transcriptSearch.ts)
+- [`context.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/context.ts)
+- [`QueryEngine.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/QueryEngine.ts)
+- [`query.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/query.ts)
+- [`main.tsx`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/main.tsx)
+- [`history.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/history.ts)
+- [`memdir/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/memdir)
+- [`services/compact/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/services/compact)
+- [`utils/attachments.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/attachments.ts)
+- [`utils/transcriptSearch.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/transcriptSearch.ts)
