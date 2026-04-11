@@ -24,6 +24,7 @@
 - 第 1 篇：[拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md)
 - 第 2 篇：[启动链路拆解：Claude Code 为什么能在大系统里把冷启动压下来？](./src/02-startup.md)
 - 第 3 篇：[QueryEngine 与 query.ts：为什么 Agent 运行时要分“会话层”和“轮次层”？](./src/03-query-engine.md)
+- 第 4 篇：[工具系统与安全边界：Claude Code 如何把能力暴露给模型，又不让它失控？](./src/04-tool-runtime-security.md)
 
 ## 当前目录
 
@@ -32,7 +33,7 @@
 | 01 | [拆开 Claude Code，我才看清 Agent 不是一个“会调模型的 CLI”](./src/01-overview.md) | 为什么它值得逐层拆开 |
 | 02 | [启动链路拆解：Claude Code 为什么能在大系统里把冷启动压下来？](./src/02-startup.md) | 启动优化到底在优化什么 |
 | 03 | [QueryEngine 与 query.ts：为什么 Agent 运行时要分“会话层”和“轮次层”？](./src/03-query-engine.md) | 为什么不能一个大循环全做完 |
-| 04 | 工具系统设计：Claude Code 的 Tool 为什么不是普通函数调用（规划中） | 工具协议与函数调用有什么本质区别 |
+| 04 | [工具系统与安全边界：Claude Code 如何把能力暴露给模型，又不让它失控？](./src/04-tool-runtime-security.md) | 工具协议与运行时治理如何一起成立 |
 | 05 | 权限与安全边界：为什么工具越强，运行时反而越保守（规划中） | 安全为什么一定是多层边界 |
 | 06 | 上下文工程：Claude Code 为什么不把所有信息都塞进 prompt（规划中） | 长会话为什么不能只靠上下文窗口 |
 | 07 | 终端 UI 架构：Claude Code 为什么不用 readline，而要用 React 加 Ink（规划中） | 复杂 CLI 为什么会演化成终端里的前端应用 |

@@ -602,9 +602,3 @@ Claude Code 的启动链路最值得学的，不是哪一个 `Promise.all`，而
 - [`utils/permissions/permissionSetup.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/permissions/permissionSetup.ts)
 - [`utils/sandbox/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/sandbox)
 - [`state/AppStateStore.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/state/AppStateStore.ts)
-
-## 可作为文中配图的重点句
-
-- 首屏不是“全部准备完成”，而是“尽快可交互”。
-- 启动优化的本质不是更快，而是更会排队。
-- 性能优化不能绕过信任边界。

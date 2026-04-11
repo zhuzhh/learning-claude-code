@@ -79,20 +79,29 @@ Claude Code 的拆法，本质上是在解决这个问题。
 
 如果再往下压一层，可以直接用“状态属于谁”来理解这次拆分：
 
-| 状态 | 归属层级 | 生命周期 | 为什么放这里 |
-| --- | --- | --- | --- |
-| `mutableMessages` | 会话级 | 跨轮持久化 | 整段会话的消息主视图，不能一轮结束就丢 |
-| `readFileState` | 会话级 | 跨轮持久化 | 文件读取缓存会被后续轮次继续复用 |
-| `totalUsage` | 会话级 | 跨轮持久化 | 成本 / token 统计天然是整段会话维度 |
-| `permissionDenials` | 会话级 | 跨轮持久化 | 被拒绝过什么动作，会影响后续轮次判断 |
-| `discoveredSkillNames` | 会话级 | 跨轮持久化 | 已发现过的能力不该每轮从零开始 |
-| `loadedNestedMemoryPaths` | 会话级 | 跨轮持久化 | 已加载过哪些 memory 路径属于会话资产 |
-| `turnCount` | 轮次级 | 当前 query loop 内演进 | 它只回答“这一轮已经转了几次” |
-| `transition` | 轮次级 | 当前轮次结束即失效 | 它描述“为什么继续下一轮” |
-| `stopHookActive` | 轮次级 | 当前轮次结束即失效 | 它只和本轮收束判定有关 |
-| `pendingToolUseSummary` | 轮次级 | 当前轮次结束即失效 | 它服务于本轮工具阶段的后续收尾 |
+| 状态 | 持有者（示例） | 归属层级 | 生命周期 | 为什么放这里 |
+| --- | --- | --- | --- | --- |
+| `mutableMessages` | `QueryEngine.mutableMessages` | 会话级 | 跨轮持久化 | 整段会话的消息主视图，不能一轮结束就丢 |
+| `readFileState` | `QueryEngine.readFileState` | 会话级 | 跨轮持久化 | 文件读取缓存会被后续轮次继续复用 |
+| `totalUsage` | `QueryEngine.totalUsage` | 会话级 | 跨轮持久化 | 成本 / token 统计天然是整段会话维度 |
+| `permissionDenials` | `QueryEngine.permissionDenials` | 会话级 | 跨轮持久化 | 被拒绝过什么动作，会影响后续轮次判断 |
+| `discoveredSkillNames` | `QueryEngine.discoveredSkillNames` | 会话级 | 跨轮持久化 | 已发现过的能力不该每轮从零开始 |
+| `loadedNestedMemoryPaths` | `QueryEngine.loadedNestedMemoryPaths` | 会话级 | 跨轮持久化 | 已加载过哪些 memory 路径属于会话资产 |
+| `toolUseContext` | `State.toolUseContext` | 轮次级 | 当前 query loop 内传递 | 它描述的是“本轮工具运行环境”，不是整段会话的永久资产 |
+| `turnCount` | `State.turnCount` | 轮次级 | 当前 query loop 内演进 | 它只回答“这一轮已经转了几次” |
+| `transition` | `State.transition` | 轮次级 | 当前轮次结束即失效 | 它描述“为什么继续下一轮” |
+| `stopHookActive` | `State.stopHookActive` | 轮次级 | 当前轮次结束即失效 | 它只和本轮收束判定有关 |
+| `pendingToolUseSummary` | `State.pendingToolUseSummary` | 轮次级 | 当前轮次结束即失效 | 它服务于本轮工具阶段的后续收尾 |
 
 把这张表看清之后，`QueryEngine` 和 `query.ts` 的边界就会非常清楚：前者保存“这段会话已经积累了什么”，后者决定“这一轮接下来怎么继续”。
+
+**一个关键对象：`toolUseContext`**
+
+它不是“工具列表”，而是本轮执行中工具可用的完整运行时环境：里面通常会带着 permission mode、`AppState` 读写接口、MCP 客户端、文件历史记录、通知能力，以及这轮 query 所处的链路信息。
+
+可以先粗略记成一句话：
+
+**`QueryEngine` 负责把这轮执行要用的环境拼出来，`query.ts` 负责在轮次状态机里持续传递和消费它。**
 
 ---
 
@@ -164,18 +173,6 @@ Claude Code 的拆法，本质上是在解决这个问题。
 
 这也是会话层该做的事。
 
-如果把 `toolUseContext` 再说得更具体一点，它其实像“当前会话在这一轮里给工具开放的运行时把手”：
-
-- 工具列表有哪些
-- 当前 permission mode 是什么
-- 怎么读写 `AppState`
-- 怎么记录 file history / attribution
-- 能不能发通知
-- 当前是不是 subagent
-- 当前 query chain 的深度是多少
-
-也就是说，工具拿到的不是一堆零散参数，而是一整份“这一轮你在什么环境里运行”的上下文对象。
-
 ### 3.4 它先处理用户输入，再决定要不要进模型
 
 `submitMessage()` 不会收到输入后立刻调模型，而是先走 `processUserInput()`。
@@ -190,6 +187,26 @@ Claude Code 的拆法，本质上是在解决这个问题。
 - meta message
 
 这很关键，因为对真实 Agent 来说，用户输入从来不只是“一段 prompt 文本”。
+
+如果把这一步简化成一个“返回什么”的直觉模型，可以先理解成：
+
+```ts
+const {
+  messages,
+  nestedMemoryAttachmentTriggers,
+  dynamicSkillDirTriggers,
+  pastedContents,
+  shouldBypassModel,
+} = await processUserInput(...)
+```
+
+这里不一定是一模一样的源码字段，但语义上差不多就是：
+
+- 产出一组已经标准化的消息
+- 顺手带回本轮后续还要用的附件触发器 / 动态能力发现信息
+- 某些情况下直接告诉外层“这次不用继续进模型了”
+
+也就是说，`processUserInput()` 不是直接去改 `queryLoop()` 里的状态对象，而是先把输入收敛成一份会话层可消费的标准结果，再由 `submitMessage()` 决定后续要不要写 transcript、要不要进入 `query()`
 
 这里两个概念很值得顺手说明一下：
 
@@ -340,6 +357,15 @@ let state: State = {
 
 **在模型还没说完的时候，系统已经在和它协同推进执行。**
 
+一个更具体的例子是：
+
+- 模型先流出一段 assistant 内容
+- 但随后命中了 `max_output_tokens` 一类可恢复错误
+- 运行时决定 fallback 到另一条恢复路径继续这一轮
+- 这时前面那段已经不再可信的 partial assistant 消息，就不能继续留在下一轮可见消息里
+
+因此运行时会把这些“已经生成、但不该再参与后续推理”的内容清理掉，必要时用 `tombstone` 这种显式占位标记出来，避免下一轮把一段半截回答误当成稳定历史继续引用。
+
 这里的配对关系也值得说清楚：
 
 - `tool_use`：模型发起工具调用，请运行某个工具
@@ -406,6 +432,25 @@ let state: State = {
 
 Claude Code 拆成两层之后，`query.ts` 可以专心迭代轮次状态机，而 `QueryEngine` 继续维持稳定的会话边界。
 
+如果你想用最小伪代码感受一下这种“可扩展”的好处，可以先想象成：
+
+```ts
+// 会话层稳定不动
+class QueryEngine {
+  async submitMessage(input) {
+    const stream = query({ strategy: currentTurnStrategy, ... })
+    return consume(stream)
+  }
+}
+
+// 轮次层可以持续替换策略
+function query({ strategy, ...params }) {
+  return runTurnLoop(strategy, params)
+}
+```
+
+这样以后你改的是 compact / fallback / tool loop 策略，而不是每次都去碰会话持久化和 transcript 边界。
+
 ### 5.2 可恢复：transcript、resume、SDK 输出翻译有了明确归属
 
 这些都更接近“会话外围职责”，放在 `QueryEngine` 很合理。
@@ -413,6 +458,22 @@ Claude Code 拆成两层之后，`query.ts` 可以专心迭代轮次状态机，
 如果把这些逻辑塞进 `query.ts`，内层循环会变得既要跑工具，又要管持久化，又要考虑 SDK 协议，非常容易膨胀。
 
 其中最关键的一条就是：用户输入会先被写进 transcript，再进入 query loop。这样即使 API 还没回、进程就先被杀掉，resume 也知道“这次输入已经被系统正式接受过了”，而不是把它当成从未发生。
+
+如果把这个收益写成最小对比，差异会非常直观：
+
+```ts
+// 更稳的做法：先记录，再执行
+await transcript.append(userMessage)
+const stream = query(...)
+```
+
+```ts
+// 更危险的做法：先执行，再记录
+const stream = query(...)
+await transcript.append(userMessage)
+```
+
+后一种写法一旦在模型响应前崩掉，resume 看起来就会像“用户从来没发过这条消息”。
 
 ### 5.3 可观测：compact、fallback、tool loop 有了统一的轮次控制中心
 
@@ -425,6 +486,17 @@ Claude Code 拆成两层之后，`query.ts` 可以专心迭代轮次状态机，
 所以把它们放在 `query.ts` 统一处理，是非常自然的。
 
 而一旦这些变化都被统一收进显式状态机，外层 UI、SDK、transcript、调试日志就更容易“看见”内部到底发生了什么。
+
+可以先把这种“可观测”理解成：
+
+```ts
+yield { type: 'stream_request_start' }
+yield { type: 'assistant', ... }
+yield { type: 'tool_use_summary', ... }
+yield { type: 'tombstone', ... }
+```
+
+只要内层肯把关键转折显式消息化，外层就更容易接 UI、SDK、日志和调试面板。
 
 ---
 
@@ -556,20 +628,16 @@ sequenceDiagram
 
 ## 9. 收尾：这不是拆文件，而是在拆复杂度
 
-如果只从代码组织角度看，`QueryEngine.ts` 和 `query.ts` 的分离像是“职责拆分”。
-
-但从运行时设计角度看，它拆开的其实是两种完全不同的复杂度：
+这层拆分真正拆开的，不是文件，而是两种复杂度：
 
 - 会话复杂度
 - 轮次复杂度
 
-而 Agent 系统之所以难做，恰恰是因为这两种复杂度总是一起出现。
-
-Claude Code 的高明之处在于，它没有试图用一个大循环强行承载一切，而是先把边界划开，再让每层各自进化。
-
 所以这篇文章的最终结论是：
 
 **QueryEngine 和 query.ts 的拆分，本质上不是代码组织技巧，而是 Agent Runtime 从 Demo 走向产品的分水岭。**
+
+如果回头看开篇里提到的“Agent Runtime 不是一个会调模型的 CLI，而是一套有边界的运行时系统”，这一章其实就在展示这个运行时内部的第一道重要边界。
 
 ---
 
@@ -582,9 +650,3 @@ Claude Code 的高明之处在于，它没有试图用一个大循环强行承�
 - [`cost-tracker.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/cost-tracker.ts)
 - [`services/compact/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/services/compact)
 - [`utils/processUserInput/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/utils/processUserInput)
-
-## 可作为文中配图的重点句
-
-- QueryEngine 管会话边界，query.ts 管轮次边界。
-- 先有会话，后有轮次；先能记录，后能推进。
-- 这不是拆文件，而是在拆复杂度。
