@@ -11,8 +11,6 @@ Claude Code 的启动优化，不是某一个性能技巧，而是一整套**“
 
 这也是为什么 `main.tsx` 虽然巨大，却不能简单理解成“代码写太多了”。更准确地说，它承担了大量启动编排责任；这不等于“大文件就是理想设计”，但确实说明 Claude Code 把很多启动调度权集中放在了入口层。
 
-本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
-
 ---
 
 ## 1. 为什么 Agent CLI 的慢，常常不是模型慢

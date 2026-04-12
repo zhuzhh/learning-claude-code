@@ -15,8 +15,6 @@ Claude Code 的上下文系统，最值得学的不是某一个压缩技巧，�
 
 **以最小代价维持持续可工作状态。**
 
-本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
-
 沿用前文对 `transcript`、`compact`、`resume` 的基本直觉，这里只把本篇最容易混用的几个词先收一下：
 
 - `attachment`：运行时追加进消息流的结构化上下文块。可以把它理解成消息旁边额外夹带的一张“小卡片”，上面写的是日期变化、memory、编辑结果、任务通知这类补充信息。

@@ -16,8 +16,6 @@ Claude Code 在工具系统上最有参考价值的地方，不是工具数量�
 
 所以这篇文章想拆开的核心，其实是：**能力协议 + 运行时治理**。
 
-本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
-
 ---
 
 ## 1. 为什么“会调用工具”不等于“有工具系统”

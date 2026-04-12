@@ -74,8 +74,6 @@ Claude Code 的价值，就在这里。
 - [`plugins/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/plugins)
 - [`state/`](https://github.com/zhuzhh/claude-code-cli/tree/290fdc9481a70612bc5823aa4ed225c52c52aad3/state)
 
-本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
-
 只看命名你就能感受到，它已经不是一个“命令入口 + 工具函数”的小程序了。比如 [`main.tsx`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/main.tsx) 在这里并不是薄薄一层入口，而是整个 CLI 的启动装配器；[`QueryEngine.ts`](https://github.com/zhuzhh/claude-code-cli/blob/290fdc9481a70612bc5823aa4ed225c52c52aad3/QueryEngine.ts) 也不是“请求函数”，而是“一段会话对应一个实例”的会话运行时。
 
 从职责上看，Claude Code 更接近下面这个结构：

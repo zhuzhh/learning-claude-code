@@ -13,8 +13,6 @@ Claude Code 把核心执行拆成 `QueryEngine.ts` 和 `query.ts`，不是为了
 
 这层拆分，决定了 Claude Code 不是“一个大循环 Agent”，而是一个能持续演进的 Agent Runtime。
 
-本文中的 GitHub 源码链接统一固定到快照 [`zhuzhh/claude-code-cli@290fdc9`](https://github.com/zhuzhh/claude-code-cli/commit/290fdc9481a70612bc5823aa4ed225c52c52aad3)（2026-03-31），避免后续分支继续演进后和文中分析错位。
-
 ---
 
 ## 1. 为什么“大循环式 Agent”迟早会写崩
